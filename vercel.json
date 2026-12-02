@@ -25,6 +25,21 @@
     },
     "api/neural-beat-reels.ts": {
       "maxDuration": 300
+    },
+    "api/neural-beat-visual-preflight.ts": {
+      "maxDuration": 90
+    },
+    "api/neural-beat-audio-analysis.ts": {
+      "maxDuration": 90
+    },
+    "api/neural-beat-private-video-preview.ts": {
+      "maxDuration": 210
+    },
+    "api/neural-beat-private-full-video.ts": {
+      "maxDuration": 300
+    },
+    "api/neural-beat-publish-stored-video.ts": {
+      "maxDuration": 300
     }
   }
 }

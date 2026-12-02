@@ -40,7 +40,7 @@ export default function AdminHybridStudio() {
         // Keep owner-specific details out of the client; show a useful,
         // accurate next step without claiming the entire feature is disabled.
         if (res.status === 404 && reason === "Re-Master Freddy song not found") {
-          throw new Error("«Drømmer» finnes i Re-master Freddy, men ikke i RealtyFlows låtkatalog for denne merkevaren. Kontroller at sangene er synkronisert.");
+          throw new Error("Den valgte sangen ble ikke funnet i RealtyFlows låtkatalog for denne merkevaren. Kontroller at sangene er synkronisert.");
         }
         if (res.status === 404) {
           throw new Error("RealtyFlow fant ikke videoplanleggings-API-et (404). Kontroller at riktig backend-versjon er publisert.");

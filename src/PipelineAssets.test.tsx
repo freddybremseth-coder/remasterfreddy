@@ -1,13 +1,15 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import PipelineAssets from "./PipelineAssets";
-import { AdminImage, loadImageBank, PipelineOptions } from "./lib/admin-api";
+import { AdminImage, loadImageBank, loadRemasterVisualLibrary, PipelineOptions } from "./lib/admin-api";
 
 vi.mock("./lib/admin-api", () => ({
   loadImageBank: vi.fn(),
+  loadRemasterVisualLibrary: vi.fn(),
 }));
 
 const loadImageBankMock = vi.mocked(loadImageBank);
+const loadVisualLibraryMock = vi.mocked(loadRemasterVisualLibrary);
 
 function image(overrides: Partial<AdminImage>): AdminImage {
   return {
@@ -30,6 +32,7 @@ function renderAssets(value: PipelineOptions = {}, onOpenImageBank = vi.fn()) {
 describe("PipelineAssets", () => {
   beforeEach(() => {
     loadImageBankMock.mockReset();
+    loadVisualLibraryMock.mockReset();
   });
 
   it("shows empty states, default selections, and image-bank links when no assets exist", async () => {
@@ -55,6 +58,17 @@ describe("PipelineAssets", () => {
     expect(onOpenImageBank).toHaveBeenNthCalledWith(1, "logo");
     expect(onOpenImageBank).toHaveBeenNthCalledWith(2, "thumbnail");
     expect(onOpenImageBank).toHaveBeenNthCalledWith(3, "image");
+  });
+
+  it("offers OpenArt only as a deliberate external image-bank workflow", async () => {
+    loadImageBankMock.mockResolvedValue([]);
+    renderAssets();
+    const link = screen.getByRole("link", { name: "Åpne OpenArt bildestudio" });
+    expect(link).toHaveAttribute("href", "https://realtyflow.chatgenius.pro/image-studio?source=remaster&provider=openart");
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(screen.getByText(/Video krever et godkjent storyboard og valgte bilder/)).toBeInTheDocument();
+    expect(screen.getByText(/kan ikke håndheve en kontoomfattende beløpsgrense/)).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Oppdater" })).toBeInTheDocument();
   });
 
   it("filters image, logo, and thumbnail assets into the correct controls", async () => {
@@ -113,6 +127,92 @@ describe("PipelineAssets", () => {
 
     expect(logoPreview).toHaveAttribute("src", "https://cdn.example.com/logo-preview.png");
     expect(thumbnailPreview).toHaveAttribute("src", "https://cdn.example.com/thumb-preview.jpg");
+  });
+
+  it("never accepts a ninth video image", async () => {
+    loadImageBankMock.mockResolvedValue([
+      ...Array.from({ length: 8 }, (_, i) => image({
+        id: `selected-${i}`, name: `Bilde ${i}`, url: `https://cdn.example.com/${i}.jpg`,
+      })),
+      image({ id: "ninth", name: "Bilde ni", url: "https://cdn.example.com/ninth.jpg" }),
+    ]);
+    const selected = Array.from({ length: 8 }, (_, i) => `https://cdn.example.com/${i}.jpg`);
+    const { onChange } = renderAssets({ customImageUrls: selected });
+    fireEvent.click(await screen.findByRole("button", { name: /Bilde ni/ }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Maks åtte bilder");
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("keeps the save action above a large paginated music gallery and calls the correct save handler", async () => {
+    loadImageBankMock.mockResolvedValue([]);
+    loadVisualLibraryMock.mockResolvedValue({
+      images: Array.from({ length: 24 }, (_, i) => image({
+        id: `music-${i}`, name: `Disco motiv ${i}`,
+        url: `https://cdn.example.com/music-${i}.png`,
+      })),
+      total: 930, page: 0, limit: 24, source: "music",
+    });
+    const onSaveSelection = vi.fn();
+    const onCheckSelection = vi.fn();
+    const { container } = render(
+      <PipelineAssets value={{ customImageUrls: ["https://cdn.example.com/music-0.png"] }}
+        onChange={vi.fn()} onOpenImageBank={vi.fn()}
+        onSaveSelection={onSaveSelection} saveSelectionDisabled={false}
+        selectionSaved={false} onCheckSelection={onCheckSelection} checkSelectionDisabled={true} />,
+    );
+    fireEvent.change(screen.getByRole("combobox", { name: "Bildesamling" }), {
+      target: { value: "music" },
+    });
+    expect(await screen.findByText("930 bilder i valgt samling · 1 av maks 8 videobilder valgt.")).toBeInTheDocument();
+    const toolbar = screen.getByRole("group", { name: "Lagre og kontroller videobilder" });
+    const gallery = container.querySelector(".pipeline-slide-grid");
+    expect(gallery).not.toBeNull();
+    expect(toolbar.compareDocumentPosition(gallery!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    const save = within(toolbar).getByRole("button", { name: "Lagre bildevalg" });
+    expect(save).toBeEnabled();
+    fireEvent.click(save);
+    expect(onSaveSelection).toHaveBeenCalledTimes(1);
+    expect(within(toolbar).getByRole("button", { name: "Kontroller bilder" })).toBeDisabled();
+    expect(onCheckSelection).not.toHaveBeenCalled();
+  });
+
+  it("shows saved state and disables unnecessary repeated save clicks", async () => {
+    loadImageBankMock.mockResolvedValue([]);
+    const onSaveSelection = vi.fn();
+    render(
+      <PipelineAssets value={{ customImageUrls: [] }} onChange={vi.fn()}
+        onOpenImageBank={vi.fn()} onSaveSelection={onSaveSelection}
+        selectionSaved saveSelectionDisabled />,
+    );
+    expect(await screen.findByText("Lagret på sangen")).toBeInTheDocument();
+    const save = screen.getByRole("button", { name: "Lagre bildevalg" });
+    expect(save).toBeDisabled();
+    fireEvent.click(save);
+    expect(onSaveSelection).not.toHaveBeenCalled();
+  });
+
+  it("loads disco and art previews from the shared Supabase library without auto-selecting them", async () => {
+    loadImageBankMock.mockResolvedValue([]);
+    loadVisualLibraryMock.mockImplementation(async options => ({
+      images: [image({
+        id: options.source === "music" ? "music-1" : "art-1",
+        url: options.source === "music" ? "https://cdn.example.com/disco.png" : "https://cdn.example.com/art.webp",
+        name: options.source === "music" ? "Disco motiv" : "Kunstverk",
+      })],
+      total: 1, page: 0, limit: 24, source: options.source,
+    }));
+    const { onChange } = renderAssets();
+    const sourceSelect = screen.getByRole("combobox", { name: "Bildesamling" });
+    fireEvent.change(sourceSelect, { target: { value: "music" } });
+    expect(await screen.findByRole("button", { name: /Disco motiv/ })).toBeInTheDocument();
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: /Disco motiv/ }));
+    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({
+      customImageUrls: ["https://cdn.example.com/disco.png"],
+    }));
+    fireEvent.change(sourceSelect, { target: { value: "art" } });
+    expect(await screen.findByRole("button", { name: /Kunstverk/ })).toBeInTheDocument();
+    expect(loadVisualLibraryMock).toHaveBeenCalledWith(expect.objectContaining({ source: "art" }));
   });
 
   it("refetches assets when the refresh token changes", async () => {

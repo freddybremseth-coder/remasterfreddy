@@ -24,3 +24,60 @@
 .pipeline-empty .admin-secondary{min-height:36px;padding:8px 11px}
 @media(max-width:900px){.pipeline-slide-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media(max-width:620px){.pipeline-assets-header{flex-direction:column}.pipeline-asset-selects{grid-template-columns:1fr}.pipeline-slide-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.pipeline-selected-preview{grid-template-columns:72px minmax(0,1fr)}.pipeline-selected-preview img{width:72px}}
+
+.pipeline-openart-option { display: grid; gap: 10px; grid-template-columns: minmax(0,1fr) auto; align-items: center; padding: 14px; margin: 14px 0; background: rgba(30,41,59,.44); border: 1px solid rgba(167,139,250,.35); border-radius: 12px; }
+.pipeline-openart-option > div { min-width: 0; }
+.pipeline-openart-option strong { display: block; margin-bottom: 6px; color: #ede9fe; }
+.pipeline-openart-option p { margin: 6px 0; font-size: 12px; line-height: 1.55; color: #cbd5e1; }
+.pipeline-openart-option small { color: #a5b4fc; grid-column: 1 / -1; }
+.pipeline-openart-option a { display: inline-flex; justify-content: center; align-items: center; min-height: 42px; white-space: normal; text-align: center; text-decoration: none; }
+@media(max-width:720px) { .pipeline-openart-option { grid-template-columns: 1fr; } .pipeline-openart-option a { width: 100%; } }
+
+/* Unified owner image catalogue; retains the original mobile-first six-column gallery. */
+.pipeline-library-controls{display:flex;align-items:end;flex-wrap:wrap;gap:10px;margin:14px 0}
+.pipeline-library-controls label{display:grid;gap:5px;flex:1 1 165px;min-width:140px}
+.pipeline-library-controls label>span{font-size:12px;font-weight:750;color:#cbd5e1}
+.pipeline-library-controls input,.pipeline-library-controls select{min-height:42px;max-width:100%;width:100%;border:1px solid rgba(148,163,184,.25);border-radius:10px;padding:8px 10px;background:#111b30;color:#f1f5f9}
+.pipeline-library-controls button{min-height:42px}
+.pipeline-library-note{font-size:12px;line-height:1.5;color:#bac8e0;margin:8px 0 12px}
+.pipeline-chosen-images{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:7px;margin:12px 0}
+.pipeline-chosen-images button{min-width:0;padding:0;border:1px solid #38bdf8;border-radius:10px;background:#111b30;color:#e2e8f0;overflow:hidden;cursor:pointer}
+.pipeline-chosen-images img{display:block;width:100%;aspect-ratio:16/10;object-fit:cover}
+.pipeline-chosen-images span{display:block;font-size:10px;padding:6px}
+.pipeline-slide-grid button small{display:block;color:#a5b4fc;font-size:10px;padding:0 6px 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pipeline-load-more{width:100%;margin:12px 0 0}
+@media(max-width:850px){.pipeline-chosen-images{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:520px){.pipeline-library-controls{display:grid;grid-template-columns:1fr}.pipeline-library-controls label{min-width:0}.pipeline-chosen-images{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Keep save and image validation reachable while browsing hundreds of images. */
+.pipeline-image-action-toolbar{
+  position:sticky;
+  top:calc(8px + env(safe-area-inset-top, 0px));
+  z-index:25;
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto auto;
+  align-items:center;
+  gap:9px;
+  margin:12px 0;
+  padding:11px 12px;
+  border:1px solid rgba(103,232,249,.34);
+  border-radius:13px;
+  background:#102039;
+  box-shadow:0 8px 26px rgba(2,6,23,.65);
+}
+.pipeline-image-action-caption{display:grid;gap:2px;min-width:0}
+.pipeline-image-action-caption strong{font-size:13px;color:#f1f5f9}
+.pipeline-image-action-caption small{font-size:11px;color:#cbd5e1}
+.pipeline-image-action-toolbar button{min-height:44px;min-width:0;padding:9px 13px}
+.pipeline-image-action-toolbar button:disabled{opacity:.6;cursor:not-allowed}
+.pipeline-image-action-message{grid-column:1/-1;color:#a7f3d0;font-size:12px;line-height:1.45;overflow-wrap:anywhere}
+@media(max-width:620px){
+  .pipeline-image-action-toolbar{
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    top:calc(6px + env(safe-area-inset-top, 0px));
+    padding:9px;
+    gap:7px;
+  }
+  .pipeline-image-action-caption{grid-column:1/-1;grid-row:1}
+  .pipeline-image-save,.pipeline-image-check{width:100%;white-space:normal;text-align:center}
+}
