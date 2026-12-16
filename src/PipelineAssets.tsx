@@ -204,6 +204,13 @@ export default function PipelineAssets({
   const selectedThumbnail = thumbnails.find((item) => item.url === value.customThumbnailUrl);
 
   const [imageLimitMessage, setImageLimitMessage] = useState("");
+  function moveSlide(index: number, direction: -1 | 1) {
+    const next = Array.from(selectedImages);
+    const target = index + direction;
+    if (target < 0 || target >= next.length || uploadingKind) return;
+    [next[index],next[target]] = [next[target],next[index]];
+    onChange({...value,customImageUrls:next});
+  }
   function toggleSlide(url: string) {
     const next = new Set(selectedImages);
     if (next.has(url)) {
@@ -359,11 +366,19 @@ export default function PipelineAssets({
       {selectedImages.size > 0 && (
         <div className="pipeline-chosen-images" aria-label="Valgte bilder i videorekkefølge">
           {Array.from(selectedImages).map((url, index) => (
-            <button type="button" key={url} onClick={() => toggleSlide(url)}
-              title="Fjern dette bildet fra videoen">
-              <img src={url} alt={`Valgt bilde ${index + 1}`} loading="lazy" />
-              <span>{index + 1}. Fjern</span>
-            </button>
+            <div key={url}>
+              <button type="button" onClick={() => toggleSlide(url)}
+                disabled={Boolean(uploadingKind)} title="Fjern dette bildet fra videoen">
+                <img src={url} alt={`Valgt bilde ${index + 1}`} loading="lazy" />
+                <span>{index + 1}. Fjern</span>
+              </button>
+              <div role="group" aria-label={`Rekkefølge bilde ${index+1}`}>
+                <button type="button" className="admin-secondary" aria-label={`Flytt bilde ${index+1} frem`}
+                  disabled={index === 0 || Boolean(uploadingKind)} onClick={() => moveSlide(index,-1)}>↑</button>
+                <button type="button" className="admin-secondary" aria-label={`Flytt bilde ${index+1} bak`}
+                  disabled={index === selectedImages.size-1 || Boolean(uploadingKind)} onClick={() => moveSlide(index,1)}>↓</button>
+              </div>
+            </div>
           ))}
         </div>
       )}
