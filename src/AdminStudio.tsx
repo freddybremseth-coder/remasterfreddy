@@ -982,6 +982,7 @@ export default function AdminStudio({ assetRefreshToken, onOpenImageBank }: Admi
       )}
       <div id="remaster-video-assets" className="admin-video-assets-anchor" />
       <PipelineAssets
+        key={activeSongId || "no-song"}
         value={scopedOptions}
         onChange={updateScopedOptions}
         refreshToken={assetRefreshToken}
