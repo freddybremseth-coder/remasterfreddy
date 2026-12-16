@@ -4,6 +4,7 @@ import LibraryCleanup from "./LibraryCleanup";
 import PipelineAssets from "./PipelineAssets";
 import PipelineVideoDirection from "./PipelineVideoDirection";
 import StoryboardEditor, { applyContinuityNote, isValidStoryboard } from "./StoryboardEditor";
+import { ownImageScenePlan } from "./lib/own-image-scene-plan";
 import RenderReadinessPanel from "./RenderReadinessPanel";
 import { inspectRenderReadiness } from "./lib/render-readiness";
 import { applyMusicSectionCues } from "./lib/storyboard-music-sections";
@@ -36,6 +37,7 @@ interface EditedStoryboard {
   sourceKey: string;
   scenes: string[];
   approved: boolean;
+  visualOnly?: boolean;
   timing?: StoryboardSceneTiming;
 }
 
@@ -54,10 +56,6 @@ function publishedVersionWithSameTitle(song: AdminSong, all: readonly AdminSong[
   if (!title) return undefined;
   return all.find(other => other.id !== song.id && other.youtubeUrl &&
     other.title.trim().toLowerCase() === title);
-}
-
-function storyboardSourceKey(song: AdminSong, options: PipelineOptions): string {
-  return JSON.stringify([song.id, song.title, ownerConfirmedVideoGenre(song), options.visualTheme?.trim() || "", options.songLyrics?.trim() || ""]);
 }
 
 export default function AdminStudio({ assetRefreshToken, onOpenImageBank }: AdminStudioProps) {
@@ -165,8 +163,12 @@ export default function AdminStudio({ assetRefreshToken, onOpenImageBank }: Admi
     setActiveSongIdState(next);
   }
 
+  function storyboardSourceKey(song: AdminSong, options: PipelineOptions): string {
+    return JSON.stringify([song.id, song.title, ownerConfirmedVideoGenre(song), options.visualTheme?.trim() || "", options.songLyrics?.trim() || "", songImages[song.id] || []]);
+  }
   const scopedOptions = { ...pipelineOptions, customImageUrls: songImages[activeSongId] || [] };
   function updateScopedOptions(next: PipelineOptions) {
+    if (JSON.stringify(next.customImageUrls || []) !== JSON.stringify(songImages[activeSongId] || [])) resetStoryboard();
     setPipelineOptions(current => ({ ...current, ...next, customImageUrls: [] }));
     if (activeSongId) setSongImages(current => ({ ...current, [activeSongId]: next.customImageUrls || [] }));
     setImageSaveMessage("");
@@ -549,7 +551,7 @@ export default function AdminStudio({ assetRefreshToken, onOpenImageBank }: Admi
       preview.approved && isValidStoryboard(preview.scenes) &&
       (preview.timing === undefined || isValidSceneTiming(preview.timing)) ? preview : null;
     if (!approvedStory) {
-      setError("Lag og godkjenn storyboardet med åtte scener før du starter videoen.");
+      setError("Godkjenn sceneplanen med dine åtte bilder før du starter videoen.");
       return;
     }
     if (approvedStory?.timing && selectedOptions.customImageUrls?.length !== 8) {
@@ -571,11 +573,23 @@ export default function AdminStudio({ assetRefreshToken, onOpenImageBank }: Admi
     if (processingId || renderLock.current || uploading || privateMp4LoadingId || privateFullMp4LoadingId || storedPublishId) return;
     if (activeSongRef.current !== song.id) {
       setActiveSongId(song.id);
-      setError("Sangen er valgt. Kontroller tittel, bilder og videoregien, og trykk «Se storyboard» for denne sangen.");
+      setError("Sangen er valgt. Kontroller tittel og bilder, og åpne sceneplanen for denne sangen.");
       return;
     }
     const sourceKey = storyboardSourceKey(song, pipelineOptions);
     const requestId = ++storyboardRequest.current;
+    const selected = songImages[song.id] || [];
+    if (selected.length > 0) {
+      resetStoryboard();
+      const scenes = ownImageScenePlan(selected);
+      if (!scenes) {
+        setError("Velg åtte forskjellige videobilder for en komplett sceneplan.");
+        return;
+      }
+      setError("");
+      setPreview({songId:song.id,sourceKey,scenes,approved:false,visualOnly:true});
+      return;
+    }
     setPreview(null);
     setPendingRender(null);
     setPrivateMp4(null);
@@ -1054,7 +1068,7 @@ export default function AdminStudio({ assetRefreshToken, onOpenImageBank }: Admi
         </button>
         {activeSong?.audioUrl && !activeSong.youtubeUrl && <button type="button" className="admin-secondary"
           disabled={Boolean(processingId || previewLoadingId || uploading || privateMp4LoadingId || privateFullMp4LoadingId || storedPublishId)}
-          onClick={() => { void showStoryboard(activeSong); }}>Lag nytt storyboard for {activeSong.title}</button>}
+          onClick={() => { void showStoryboard(activeSong); }}>{(songImages[activeSong.id] || []).length ? "Vis sceneplan for" : "Lag AI-storyboard for"} {activeSong.title}</button>}
       </section>
       <PipelineAssets
         key={activeSongId || "no-song"}
@@ -1232,7 +1246,7 @@ export default function AdminStudio({ assetRefreshToken, onOpenImageBank }: Admi
                     : !serverChecked
                       ? "Trykk «Kontroller videobilder» ovenfor."
                       : !approved
-                        ? "Trykk «Oppdater storyboard» og godkjenn alle åtte scenene."
+                        ? "Åpne sceneplanen og godkjenn bilderekkefølgen."
                         : !youtubeHealth?.connected
                           ? "Koble Re-Master Freddy til YouTube-kanalen."
                           : processingId !== null || previewLoadingId !== null
@@ -1297,10 +1311,10 @@ export default function AdminStudio({ assetRefreshToken, onOpenImageBank }: Admi
                       type="button"
                       disabled={processingId !== null || previewLoadingId !== null}
                       onClick={() => showStoryboard(song)}
-                      title="Kostnadsfri forhåndsvisning av åtte tekstscener"
+                      title={songImageCount ? "Kontroller dine faktiske bilder i valgt rekkefølge" : "Valgfritt AI-storyboard før du velger bilder"}
                     >
                       {previewLoadingId === song.id ? <Loader2 className="admin-spinner" size={16} /> : <Music2 size={16} />}
-                      {matchingPreview ? "Oppdater storyboard" : "Se storyboard"}
+                      {songImageCount ? (matchingPreview ? "Oppdater sceneplan" : "Se sceneplan") : (matchingPreview ? "Oppdater storyboard" : "Se storyboard")}
                     </button>
                   )}
                   {Boolean(song.audioUrl) && (
@@ -1406,6 +1420,7 @@ export default function AdminStudio({ assetRefreshToken, onOpenImageBank }: Admi
                   <StoryboardEditor
                     key={matchingPreview.sourceKey + ":" + storyboardRequest.current}
                     songTitle={song.title}
+                    visualOnly={matchingPreview.visualOnly}
                     scenes={matchingPreview.scenes}
                     approved={matchingPreview.approved}
                     imageUrls={songImages[song.id] || []}
@@ -1443,7 +1458,7 @@ export default function AdminStudio({ assetRefreshToken, onOpenImageBank }: Admi
                     <div className="admin-video-choice-intro" role="status">
                       <div className="admin-video-choice-approved">
                         <CheckCircle2 size={20} aria-hidden="true" />
-                        <strong>Storyboard godkjent – velg hvor videoen skal brukes</strong>
+                        <strong>{matchingPreview.visualOnly ? "Sceneplan godkjent – velg hvor videoen skal brukes" : "Storyboard godkjent – velg hvor videoen skal brukes"}</strong>
                       </div>
                       <p>Velg mellom en privat fullengdevideo for gjennomgang og en YouTube-produksjon. Begge bruker sangens valgte motiver, men YouTube-løpet rendrer foreløpig separat i RealtyFlow.</p>
                     </div>
@@ -1453,7 +1468,7 @@ export default function AdminStudio({ assetRefreshToken, onOpenImageBank }: Admi
                         <div>
                           <span className="admin-private-video-eyebrow">VALG 1 · PRIVAT FORHÅNDSVISNING</span>
                           <strong>Komplett privat musikkvideo</strong>
-                          <p>Hele sangen med dine åtte bilder og godkjent storyboard.</p>
+                          <p>Hele sangen med dine åtte bilder og godkjent sceneplan.</p>
                         </div>
                         <span className="admin-private-video-chip">Hele sangen</span>
                       </div>
