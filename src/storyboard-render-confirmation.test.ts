@@ -496,3 +496,25 @@ describe("storyboard required and explicit confirmation before video", () => {
     expect(source).toContain("Steg 5 stoppet: Videomotoren fant ingen bilder.");
   });
 });
+
+describe("Song-specific storyboard reset", () => {
+  const studio = readFileSync("src/AdminStudio.tsx", "utf8");
+  it("provides an explicit new-song draft and leaves existing song records intact", () => {
+    const start = studio.slice(studio.indexOf("function startNewSong()"),studio.indexOf("function selectMp3("));
+    expect(start).toContain("setActiveSongId(NEW_SONG_DRAFT)");
+    expect(start).toContain('setMp3Title("")');
+    expect(start).toContain("resetStoryboard()");
+    expect(start).toContain("[NEW_SONG_DRAFT]:[]");
+    expect(start).not.toContain("deleteSong");
+    expect(studio).toContain("+ Start ny sang");
+    expect(studio).toContain("Aktiv sang:");
+  });
+  it("invalidates old storyboard requests and prevents approving another song's preview", () => {
+    expect(studio).toContain("storyboardRequest.current += 1");
+    expect(studio).toContain("requestId !== storyboardRequest.current || activeSongRef.current !== song.id");
+    expect(studio).toContain("activeSongId === song.id && preview?.songId === song.id");
+    expect(studio).toContain("Forkast storyboard");
+    expect(studio).toContain('onDiscard={() => { if (activeSongRef.current === song.id) resetStoryboard(); }}');
+    expect(studio).toContain("key={matchingPreview.sourceKey");
+  });
+});
