@@ -1,10 +1,11 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import PipelineAssets from "./PipelineAssets";
-import { AdminImage, loadImageBank, loadRemasterVisualLibrary, PipelineOptions } from "./lib/admin-api";
+import { AdminImage, loadImageBank, loadRemasterVisualLibrary, uploadImageAsset, PipelineOptions } from "./lib/admin-api";
 
 vi.mock("./lib/admin-api", () => ({
   loadImageBank: vi.fn(),
+  uploadImageAsset: vi.fn(),
   loadRemasterVisualLibrary: vi.fn(),
 }));
 
@@ -32,6 +33,7 @@ function renderAssets(value: PipelineOptions = {}, onOpenImageBank = vi.fn()) {
 describe("PipelineAssets", () => {
   beforeEach(() => {
     loadImageBankMock.mockReset();
+    vi.mocked(uploadImageAsset).mockReset();
     loadVisualLibraryMock.mockReset();
   });
 
@@ -235,5 +237,62 @@ describe("PipelineAssets", () => {
     await waitFor(() => expect(loadImageBankMock).toHaveBeenCalledTimes(2));
     expect(await screen.findByText("1 logoer")).toBeInTheDocument();
     expect(screen.getByRole("option", { name: "Fresh logo" })).toBeInTheDocument();
+  });
+});
+
+describe("Direct film-builder uploads", () => {
+  beforeEach(() => {
+    loadImageBankMock.mockReset();
+    loadImageBankMock.mockResolvedValue([]);
+    vi.mocked(uploadImageAsset).mockReset();
+  });
+
+  it("uploads multiple local images and selects them in order without replacing existing choices", async () => {
+    const first = image({id:"new-1",url:"https://cdn.example.com/new-1.png",name:"Nytt 1"});
+    const second = image({id:"new-2",url:"https://cdn.example.com/new-2.png",name:"Nytt 2"});
+    vi.mocked(uploadImageAsset).mockResolvedValueOnce(first).mockResolvedValueOnce(second);
+    const {onChange} = renderAssets({customImageUrls:["https://cdn.example.com/old.png"]});
+    const input = screen.getByLabelText("Last opp videobilder");
+    await waitFor(() => expect(input).toBeEnabled());
+    const files = [new File(["a"],"first.png",{type:"image/png"}),new File(["b"],"second.png",{type:"image/png"})];
+    fireEvent.change(input,{target:{files}});
+    await waitFor(() => expect(onChange).toHaveBeenCalledWith(expect.objectContaining({customImageUrls:["https://cdn.example.com/old.png",first.url,second.url]})));
+    expect(uploadImageAsset).toHaveBeenNthCalledWith(1,files[0],"image");
+    expect(uploadImageAsset).toHaveBeenNthCalledWith(2,files[1],"image");
+  });
+
+  it("uploads one thumbnail and retains existing video choices", async () => {
+    const thumb = image({id:"thumb",kind:"thumbnail",url:"https://cdn.example.com/cover.png",name:"Cover"});
+    vi.mocked(uploadImageAsset).mockResolvedValue(thumb);
+    const {onChange} = renderAssets({customImageUrls:["https://cdn.example.com/old.png"]});
+    const input = screen.getByLabelText("Last opp thumbnail");
+    await waitFor(() => expect(input).toBeEnabled());
+    const file = new File(["a"],"cover.png",{type:"image/png"});
+    fireEvent.change(input,{target:{files:[file]}});
+    await waitFor(() => expect(onChange).toHaveBeenCalledWith(expect.objectContaining({customThumbnailUrl:thumb.url,customImageUrls:["https://cdn.example.com/old.png"]})));
+    expect(uploadImageAsset).toHaveBeenCalledWith(file,"thumbnail");
+  });
+
+  it("blocks unsupported formats and selections above the eight-image limit", async () => {
+    const {onChange} = renderAssets({customImageUrls:Array.from({length:7},(_,i)=>`https://cdn.example.com/${i}.png`)});
+    const input = screen.getByLabelText("Last opp videobilder");
+    await waitFor(() => expect(input).toBeEnabled());
+    const file = new File(["a"],"bad.gif",{type:"image/gif"});
+    fireEvent.change(input,{target:{files:[file]}});
+    expect(await screen.findByRole("alert")).toHaveTextContent("JPG, PNG eller WebP");
+    fireEvent.change(input,{target:{files:[new File(["a"],"a.png",{type:"image/png"}),new File(["b"],"b.png",{type:"image/png"})]}});
+    expect(await screen.findByRole("alert")).toHaveTextContent("plass til 1");
+    expect(uploadImageAsset).not.toHaveBeenCalled();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("shows upload failures without changing the selection", async () => {
+    vi.mocked(uploadImageAsset).mockRejectedValue(new Error("Nettverksfeil"));
+    const {onChange} = renderAssets();
+    const input = screen.getByLabelText("Last opp thumbnail");
+    await waitFor(() => expect(input).toBeEnabled());
+    fireEvent.change(input,{target:{files:[new File(["a"],"cover.png",{type:"image/png"})]}});
+    expect(await screen.findByRole("alert")).toHaveTextContent("Nettverksfeil");
+    expect(onChange).not.toHaveBeenCalled();
   });
 });
