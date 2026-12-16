@@ -83,7 +83,9 @@ export default function AdminStudio({ assetRefreshToken, onOpenImageBank }: Admi
   });
   // Local selections are an offline draft; confirmed selections are stored on the song record.
   const NEW_SONG_DRAFT = "__new_song__";
-  const [activeSongId, setActiveSongId] = useState("");
+  const [activeSongId, setActiveSongIdState] = useState("");
+  const activeSongRef = useRef("");
+  const storyboardRequest = useRef(0);
   const [savedSongImages, setSavedSongImages] = useState<Record<string, string>>({});
   const [genreReviewFilter, setGenreReviewFilter] = useState<"all" | "unverified" | "suspect" | "missingAudio" | "pilot" | "calibration" | "ast">("all");
   const [genreDraft, setGenreDraft] = useState("");
@@ -133,6 +135,29 @@ export default function AdminStudio({ assetRefreshToken, onOpenImageBank }: Admi
   useEffect(() => {
     try { window.localStorage.setItem("remaster-song-images-v1", JSON.stringify(songImages)); } catch {}
   }, [songImages]);
+  function resetStoryboard() {
+    storyboardRequest.current += 1;
+    setPreview(null);
+    setPreviewLoadingId(null);
+    setPendingRender(null);
+    setPrivateMp4(null);
+    setPrivateFullMp4(null);
+    setPrivateFullMp4Error(null);
+    setVisualCheck(null);
+    setVisualCheckMessage("");
+  }
+
+  function setActiveSongId(next: string, preserveNewSongOptions = false) {
+    if (activeSongRef.current === next) return;
+    activeSongRef.current = next;
+    resetStoryboard();
+    if (!preserveNewSongOptions) {
+      setPipelineOptions(current => ({...current, visualTheme:"", songLyrics:"", storyboardScenes:undefined, sceneTiming:undefined, customThumbnailUrl:undefined}));
+    }
+    setImageSaveMessage("");
+    setActiveSongIdState(next);
+  }
+
   const scopedOptions = { ...pipelineOptions, customImageUrls: songImages[activeSongId] || [] };
   function updateScopedOptions(next: PipelineOptions) {
     setPipelineOptions(current => ({ ...current, ...next, customImageUrls: [] }));
@@ -332,13 +357,33 @@ export default function AdminStudio({ assetRefreshToken, onOpenImageBank }: Admi
   }
 
 
+  function startNewSong() {
+    if (uploading || processingId || renderLock.current || privateMp4LoadingId || privateFullMp4LoadingId || storedPublishId || savingImages) return;
+    if ((mp3File || mp3Title.trim() || (songImages[NEW_SONG_DRAFT] || []).length) &&
+        !window.confirm("Starte et nytt sangutkast? Ulagrede valg for ny sang blir fjernet. Lagrede sanger og bildebanken beholdes.")) return;
+    resetStoryboard();
+    setActiveSongId(NEW_SONG_DRAFT);
+    setMp3File(null);
+    setMp3Title("");
+    setMp3Artist("Re-Master Freddy");
+    setMp3Genre("");
+    setSongImages(current => ({...current,[NEW_SONG_DRAFT]:[]}));
+    setPipelineOptions(current => ({...current,visualTheme:"",songLyrics:"",storyboardScenes:undefined,sceneTiming:undefined,customThumbnailUrl:undefined}));
+    setUploadMessage("");
+    setError("");
+  }
+
   function selectMp3(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0] || null;
+    event.currentTarget.value = "";
     setMp3File(file);
     setUploadMessage("");
     if (file) {
+      resetStoryboard();
       setActiveSongId(NEW_SONG_DRAFT);
-      setMp3Title(file.name.replace(/\.mp3$/i, "").replace(/[-_]+/g, " ").trim());
+      if (!mp3Title.trim() || activeSongId !== NEW_SONG_DRAFT) {
+        setMp3Title(file.name.replace(/\.mp3$/i, "").replace(/[-_]+/g, " ").trim());
+      }
     }
   }
 
@@ -360,7 +405,7 @@ export default function AdminStudio({ assetRefreshToken, onOpenImageBank }: Admi
           const { [NEW_SONG_DRAFT]: _draft, ...rest } = current;
           return { ...rest, [uploaded.id]: draftImages };
         });
-        setActiveSongId(uploaded.id);
+        setActiveSongId(uploaded.id, true);
         if (draftImages.length) {
           try {
             await saveSongVideoImages(uploaded.id, draftImages);
@@ -515,7 +560,15 @@ export default function AdminStudio({ assetRefreshToken, onOpenImageBank }: Admi
   }
 
   async function showStoryboard(song: AdminSong) {
+    if (processingId || renderLock.current || uploading || privateMp4LoadingId || privateFullMp4LoadingId || storedPublishId) return;
+    if (activeSongRef.current !== song.id) {
+      setActiveSongId(song.id);
+      setError("Sangen er valgt. Kontroller tittel, bilder og videoregien, og trykk «Se storyboard» for denne sangen.");
+      return;
+    }
     const sourceKey = storyboardSourceKey(song, pipelineOptions);
+    const requestId = ++storyboardRequest.current;
+    setPreview(null);
     setPendingRender(null);
     setPrivateMp4(null);
     setPrivateFullMp4(null);
@@ -523,11 +576,13 @@ export default function AdminStudio({ assetRefreshToken, onOpenImageBank }: Admi
     setError("");
     try {
       const result = await previewSongStoryboard(song, pipelineOptions);
+      if (requestId !== storyboardRequest.current || activeSongRef.current !== song.id) return;
       setPreview({ songId: song.id, sourceKey, scenes: result.scenes, approved: false });
     } catch (previewError) {
+      if (requestId !== storyboardRequest.current) return;
       setError(previewError instanceof Error ? previewError.message : "Kunne ikke lage storyboard-utkast.");
     } finally {
-      setPreviewLoadingId(null);
+      if (requestId === storyboardRequest.current) setPreviewLoadingId(null);
     }
   }
 
@@ -681,6 +736,7 @@ export default function AdminStudio({ assetRefreshToken, onOpenImageBank }: Admi
         <div>
           <p className="admin-eyebrow">Ny sang</p>
           <h2>Last opp MP3</h2>
+          <button type="button" className="admin-secondary" onClick={startNewSong} disabled={uploading || Boolean(processingId || privateMp4LoadingId || privateFullMp4LoadingId || storedPublishId || savingImages)}>+ Start ny sang</button>
           <p>Filen lastes direkte til Supabase med en kortvarig, signert opplastingsadresse.</p>
           <a className="admin-genre-review-shortcut" href="#remaster-genre-review">
             Gå direkte til sjangergjennomgang av eksisterende sanger
@@ -689,12 +745,12 @@ export default function AdminStudio({ assetRefreshToken, onOpenImageBank }: Admi
         <div className="admin-upload-grid">
           <label className="admin-file-field">
             <span>MP3-fil</span>
-            <input type="file" accept="audio/mpeg,.mp3" onChange={selectMp3} />
+            <input type="file" accept="audio/mpeg,.mp3" disabled={uploading} onChange={selectMp3} />
             <strong>{mp3File?.name || "Velg fil"}</strong>
           </label>
           <label>
             <span>Tittel</span>
-            <input value={mp3Title} onChange={(event) => setMp3Title(event.target.value)} placeholder="Sangtittel" />
+            <input value={mp3Title} disabled={uploading} onChange={(event) => { setMp3Title(event.target.value); if (activeSongId !== NEW_SONG_DRAFT) setActiveSongId(NEW_SONG_DRAFT); }} placeholder="Sangtittel" />
           </label>
           <label>
             <span>Artist</span>
@@ -981,6 +1037,17 @@ export default function AdminStudio({ assetRefreshToken, onOpenImageBank }: Admi
         </section>
       )}
       <div id="remaster-video-assets" className="admin-video-assets-anchor" />
+      <section className="pipeline-asset-field" aria-label="Aktiv videoproduksjon">
+        <strong>Aktiv sang: {activeSongId === NEW_SONG_DRAFT ? (mp3Title.trim() || "Ny sang – uten tittel") : activeSong?.title || "Ingen sang valgt"}</strong>
+        <p>Storyboard og godkjenning gjelder kun den aktive sangen. Du kan forkaste storyboardet uten å slette sangen eller bildene.</p>
+        <button type="button" className="admin-secondary" onClick={() => { resetStoryboard(); setError(""); }}
+          disabled={Boolean(processingId || privateMp4LoadingId || privateFullMp4LoadingId || storedPublishId) || (!preview && !previewLoadingId)}>
+          Forkast storyboard
+        </button>
+        {activeSong?.audioUrl && !activeSong.youtubeUrl && <button type="button" className="admin-secondary"
+          disabled={Boolean(processingId || previewLoadingId || uploading || privateMp4LoadingId || privateFullMp4LoadingId || storedPublishId)}
+          onClick={() => { void showStoryboard(activeSong); }}>Lag nytt storyboard for {activeSong.title}</button>}
+      </section>
       <PipelineAssets
         key={activeSongId || "no-song"}
         value={scopedOptions}
@@ -1140,7 +1207,7 @@ export default function AdminStudio({ assetRefreshToken, onOpenImageBank }: Admi
         ) : (
           displayedVideoSongs.map((song) => {
             const canProcess = Boolean(song.audioUrl && !song.youtubeUrl);
-            const matchingPreview = preview?.songId === song.id &&
+            const matchingPreview = activeSongId === song.id && preview?.songId === song.id &&
               preview.sourceKey === storyboardSourceKey(song, pipelineOptions) ? preview : null;
             const approved = Boolean(matchingPreview?.approved && isValidStoryboard(matchingPreview.scenes));
             const songImageCount = (songImages[song.id] || []).length;
@@ -1329,6 +1396,7 @@ export default function AdminStudio({ assetRefreshToken, onOpenImageBank }: Admi
                 )}
                 {matchingPreview && (
                   <StoryboardEditor
+                    key={matchingPreview.sourceKey + ":" + storyboardRequest.current}
                     songTitle={song.title}
                     scenes={matchingPreview.scenes}
                     approved={matchingPreview.approved}
@@ -1359,7 +1427,7 @@ export default function AdminStudio({ assetRefreshToken, onOpenImageBank }: Admi
                     onApprove={() => setPreview(current => current?.songId === song.id &&
                       current.sourceKey === storyboardSourceKey(song, pipelineOptions) &&
                       isValidStoryboard(current.scenes) ? { ...current, approved: true } : current)}
-                    onDiscard={() => setPreview(current => current?.songId === song.id ? null : current)}
+                    onDiscard={() => { if (activeSongRef.current === song.id) resetStoryboard(); }}
                   />
                 )}
                 {matchingPreview && approved && (
