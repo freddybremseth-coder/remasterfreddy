@@ -11,6 +11,7 @@ const sceneStages = [
 
 interface Props {
   songTitle: string;
+  visualOnly?: boolean;
   scenes: string[];
   approved: boolean;
   imageUrls?: string[];
@@ -49,7 +50,7 @@ export function applyContinuityNote(scenes: string[], rawNote: string): string[]
 
 /** Text-only continuity review: no generated images, no AI credits and no paid rendering. */
 export default function StoryboardEditor({
-  songTitle, scenes, approved, imageUrls = [], imagesSaved = false, onChangeScene, onApplyContinuity, onApplyMusicSections,
+  songTitle, visualOnly = false, scenes, approved, imageUrls = [], imagesSaved = false, onChangeScene, onApplyContinuity, onApplyMusicSections,
   sceneTiming, onApplyTiming, onClearTiming, onApprove, onDiscard,
 }: Props) {
   const [continuity, setContinuity] = useState("");
@@ -78,6 +79,34 @@ export default function StoryboardEditor({
     onApplyContinuity(continuity);
     setReviewMessage("Felles detaljer er lagt til. Kontroller alle åtte scenene før godkjenning.");
   }
+
+  if (visualOnly) return (
+    <section className="storyboard-editor" aria-label={`Sceneplan for ${songTitle}`}>
+      <div className="storyboard-editor-heading">
+        <div><strong>Sceneplan: {songTitle}</strong><p>Dine faktiske bilder i valgt rekkefølge. Ingen AI-historie eller bildegenerering.</p></div>
+        <span className="storyboard-editor-status">{approved ? "Godkjent" : "Utkast"}</span>
+      </div>
+      {!imagesSaved && <p role="status">Lagre bildevalget på sangen før godkjenning.</p>}
+      <div className="storyboard-image-grid">
+        {imageUrls.map((url,index) => <div className="storyboard-image-card" key={url}>
+          <img src={url} alt={`Valgt bilde til scene ${index + 1}`} loading="lazy"/>
+          <div className="storyboard-image-card-copy">
+            <strong>Scene {index+1}</strong>
+            <small>{hasTiming && sceneTiming ? `${displayTime(sceneTiming.startsSeconds[index])}–${displayTime(index === 7 ? sceneTiming.durationSeconds : sceneTiming.startsSeconds[index+1])}` : "Tid beregnes ved rendering"}</small>
+          </div>
+        </div>)}
+      </div>
+      <p>Endre rekkefølgen under «Valgte bilder i videorekkefølge». Uten egne tidsmarkører fordeles bildene jevnt over sangen.</p>
+      <LocalAudioSceneTiming scenes={scenes} approvedTiming={sceneTiming} onApplyTiming={onApplyTiming} onClearTiming={onClearTiming}/>
+      <div className="storyboard-editor-actions">
+        <button className="admin-primary" type="button" disabled={!valid || !hasEightImages || !imagesSaved || approved} onClick={onApprove}>
+          {approved ? "Sceneplan godkjent" : "Godkjenn bilderekkefølge"}
+        </button>
+        <button className="admin-secondary" type="button" onClick={onDiscard}>Forkast sceneplan</button>
+      </div>
+      {approved && <p className="storyboard-editor-confirmation">Velg «Lag privat fullengdevideo» i feltet rett nedenfor.</p>}
+    </section>
+  );
 
   return (
     <section className="storyboard-editor" aria-label={`Storyboard for ${songTitle}`}>

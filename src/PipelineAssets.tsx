@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { Image, Images, Loader2, RefreshCw, Upload } from "lucide-react";
-import { AdminImage, ImageKind, loadImageBank, loadRemasterVisualLibrary, type RemasterVisualSource, PipelineOptions } from "./lib/admin-api";
+import { AdminImage, ImageKind, loadImageBank, uploadImageAsset, loadRemasterVisualLibrary, type RemasterVisualSource, PipelineOptions } from "./lib/admin-api";
 import "./pipeline-assets.css";
 
 interface PipelineAssetsProps {
@@ -56,6 +56,71 @@ export default function PipelineAssets({
   onCheckSelection, checkingSelection = false, checkSelectionDisabled = false, imageCheckMessage,
 }: PipelineAssetsProps) {
   const [images, setImages] = useState<AdminImage[]>([]);
+  const [uploadingKind, setUploadingKind] = useState<"image" | "thumbnail" | null>(null);
+  const [uploadMessage, setUploadMessage] = useState("");
+  const [uploadError, setUploadError] = useState("");
+  const uploading = useRef(false);
+  const mounted = useRef(false);
+  const latest = useRef({value,onChange});
+  latest.current = {value,onChange};
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
+  async function uploadFromDevice(event: ChangeEvent<HTMLInputElement>, kind: "image" | "thumbnail") {
+    const files = Array.from(event.currentTarget.files || []);
+    event.currentTarget.value = "";
+    if (!files.length || uploading.current) return;
+    setUploadError("");
+    setUploadMessage("");
+    const available = kind === "image" ? 8 - new Set(latest.current.value.customImageUrls || []).size : 1;
+    if (files.length > available) {
+      setUploadError(kind === "image" ? `Du har plass til ${Math.max(0,available)} nye videobilder (maks 8 totalt).` : "Velg én thumbnail.");
+      return;
+    }
+    const invalid = files.find(file =>
+      !["image/jpeg","image/png","image/webp"].includes(file.type) ||
+      !/\.(jpe?g|png|webp)$/i.test(file.name) || file.size === 0 || file.size > 10 * 1024 * 1024);
+    if (invalid) {
+      setUploadError(`${invalid.name}: Velg JPG, PNG eller WebP, maks 10 MB per bilde.`);
+      return;
+    }
+    uploading.current = true;
+    setUploadingKind(kind);
+    const saved: AdminImage[] = [];
+    const errors: string[] = [];
+    try {
+      for (const file of files) {
+        try {
+          saved.push(await uploadImageAsset(file,kind));
+        } catch (error) {
+          errors.push(`${file.name}: ${error instanceof Error ? error.message : "Opplastingen feilet."}`);
+        }
+        if (!mounted.current) return;
+        setUploadMessage(`${saved.length + errors.length} av ${files.length} behandlet …`);
+      }
+      if (!mounted.current) return;
+      if (saved.length) {
+        setImages(current => [...saved,...current.filter(item => !saved.some(next => next.id === item.id))]);
+        const current = latest.current.value;
+        if (kind === "thumbnail") {
+          latest.current.onChange({...current,customThumbnailUrl:saved[0].url});
+        } else {
+          const selected = Array.from(new Set([...(current.customImageUrls || []),...saved.map(item => item.url)]));
+          latest.current.onChange({...current,customImageUrls:selected.slice(0,8)});
+          chooseSource("mine");
+        }
+        setUploadMessage(`${saved.length} ${kind === "thumbnail" ? "thumbnail" : "videobilder"} lagret i bildebanken og valgt. Husk å lagre bildevalget på sangen.`);
+      } else {
+        setUploadMessage("");
+      }
+      setUploadError(errors.join(" • "));
+    } finally {
+      uploading.current = false;
+      if (mounted.current) setUploadingKind(null);
+    }
+  }
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [source, setSource] = useState<RemasterVisualSource>("mine");
@@ -139,6 +204,13 @@ export default function PipelineAssets({
   const selectedThumbnail = thumbnails.find((item) => item.url === value.customThumbnailUrl);
 
   const [imageLimitMessage, setImageLimitMessage] = useState("");
+  function moveSlide(index: number, direction: -1 | 1) {
+    const next = Array.from(selectedImages);
+    const target = index + direction;
+    if (target < 0 || target >= next.length || uploadingKind) return;
+    [next[index],next[target]] = [next[target],next[index]];
+    onChange({...value,customImageUrls:next});
+  }
   function toggleSlide(url: string) {
     const next = new Set(selectedImages);
     if (next.has(url)) {
@@ -163,11 +235,32 @@ export default function PipelineAssets({
         <button className="admin-secondary" type="button" onClick={() => {
           void refresh();
           setLibraryRefresh(n => n + 1);
-        }} disabled={loading || libraryLoading}>
+        }} disabled={loading || libraryLoading || Boolean(uploadingKind)}>
           {loading || libraryLoading ? <Loader2 className="admin-spinner" size={15} /> : <RefreshCw size={15} />}
           Oppdater
         </button>
       </div>
+
+      <section className="pipeline-openart-option" aria-label="Last opp egne bilder">
+        <div>
+          <strong>Last opp fra PC eller mobil</strong>
+          <p>Bildene lagres i din eksisterende Re-Master-bildebank og velges direkte her. JPG, PNG eller WebP, maks 10 MB per bilde. Bruk bare bilder beregnet for publisering: filene lagres på offentlig tilgjengelige medieadresser.</p>
+        </div>
+        <div className="asset-upload-control">
+          <label className="admin-primary asset-upload-button">
+            {uploadingKind === "image" ? <Loader2 className="admin-spinner" size={16}/> : <Upload size={16}/>}
+            Last opp videobilder
+            <input aria-label="Last opp videobilder" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" multiple disabled={loading || Boolean(uploadingKind) || selectedImages.size >= 8} onChange={event => { void uploadFromDevice(event,"image"); }}/>
+          </label>
+          <label className="admin-secondary asset-upload-button">
+            {uploadingKind === "thumbnail" ? <Loader2 className="admin-spinner" size={16}/> : <Upload size={16}/>}
+            Last opp thumbnail
+            <input aria-label="Last opp thumbnail" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" disabled={loading || Boolean(uploadingKind)} onChange={event => { void uploadFromDevice(event,"thumbnail"); }}/>
+          </label>
+        </div>
+        {uploadMessage && <small role="status">{uploadMessage}</small>}
+        {uploadError && <p className="admin-error" role="alert">{uploadError}</p>}
+      </section>
 
       <section className="pipeline-openart-option" aria-label="Valgfrie OpenArt-bilder">
         <div>
@@ -273,11 +366,19 @@ export default function PipelineAssets({
       {selectedImages.size > 0 && (
         <div className="pipeline-chosen-images" aria-label="Valgte bilder i videorekkefølge">
           {Array.from(selectedImages).map((url, index) => (
-            <button type="button" key={url} onClick={() => toggleSlide(url)}
-              title="Fjern dette bildet fra videoen">
-              <img src={url} alt={`Valgt bilde ${index + 1}`} loading="lazy" />
-              <span>{index + 1}. Fjern</span>
-            </button>
+            <div key={url}>
+              <button type="button" onClick={() => toggleSlide(url)}
+                disabled={Boolean(uploadingKind)} title="Fjern dette bildet fra videoen">
+                <img src={url} alt={`Valgt bilde ${index + 1}`} loading="lazy" />
+                <span>{index + 1}. Fjern</span>
+              </button>
+              <div role="group" aria-label={`Rekkefølge bilde ${index+1}`}>
+                <button type="button" className="admin-secondary" aria-label={`Flytt bilde ${index+1} frem`}
+                  disabled={index === 0 || Boolean(uploadingKind)} onClick={() => moveSlide(index,-1)}>↑</button>
+                <button type="button" className="admin-secondary" aria-label={`Flytt bilde ${index+1} bak`}
+                  disabled={index === selectedImages.size-1 || Boolean(uploadingKind)} onClick={() => moveSlide(index,1)}>↓</button>
+              </div>
+            </div>
           ))}
         </div>
       )}
@@ -289,13 +390,13 @@ export default function PipelineAssets({
               selectionSaved ? "Lagret på sangen" : "Endringer er ikke lagret"}</small>
           </div>
           <button type="button" className="admin-primary pipeline-image-save"
-            disabled={saveSelectionDisabled || savingSelection}
+            disabled={saveSelectionDisabled || savingSelection || Boolean(uploadingKind)}
             onClick={onSaveSelection}>
             {savingSelection ? "Lagrer …" : "Lagre bildevalg"}
           </button>
           {onCheckSelection && (
             <button type="button" className="admin-secondary pipeline-image-check"
-              disabled={checkSelectionDisabled || checkingSelection}
+              disabled={checkSelectionDisabled || checkingSelection || Boolean(uploadingKind)}
               onClick={onCheckSelection}>
               {checkingSelection ? "Kontrollerer …" : "Kontroller bilder"}
             </button>
