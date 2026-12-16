@@ -86,6 +86,7 @@ export default function AdminStudio({ assetRefreshToken, onOpenImageBank }: Admi
   const [activeSongId, setActiveSongIdState] = useState("");
   const activeSongRef = useRef("");
   const storyboardRequest = useRef(0);
+  const songCreativeOptions = useRef<Record<string, Pick<PipelineOptions, "visualTheme" | "songLyrics" | "customThumbnailUrl">>>({});
   const [savedSongImages, setSavedSongImages] = useState<Record<string, string>>({});
   const [genreReviewFilter, setGenreReviewFilter] = useState<"all" | "unverified" | "suspect" | "missingAudio" | "pilot" | "calibration" | "ast">("all");
   const [genreDraft, setGenreDraft] = useState("");
@@ -149,11 +150,17 @@ export default function AdminStudio({ assetRefreshToken, onOpenImageBank }: Admi
 
   function setActiveSongId(next: string, preserveNewSongOptions = false) {
     if (activeSongRef.current === next) return;
+    const previous = activeSongRef.current;
+    const creative = {visualTheme:pipelineOptions.visualTheme,songLyrics:pipelineOptions.songLyrics,customThumbnailUrl:pipelineOptions.customThumbnailUrl};
+    if (previous) songCreativeOptions.current[previous] = creative;
     activeSongRef.current = next;
     resetStoryboard();
-    if (!preserveNewSongOptions) {
-      setPipelineOptions(current => ({...current, visualTheme:"", songLyrics:"", storyboardScenes:undefined, sceneTiming:undefined, customThumbnailUrl:undefined}));
+    const target = preserveNewSongOptions ? creative : songCreativeOptions.current[next];
+    if (preserveNewSongOptions) {
+      songCreativeOptions.current[next] = creative;
+      delete songCreativeOptions.current[NEW_SONG_DRAFT];
     }
+    setPipelineOptions(current => ({...current, visualTheme:target?.visualTheme || "",songLyrics:target?.songLyrics || "",customThumbnailUrl:target?.customThumbnailUrl,storyboardScenes:undefined,sceneTiming:undefined}));
     setImageSaveMessage("");
     setActiveSongIdState(next);
   }
@@ -368,6 +375,7 @@ export default function AdminStudio({ assetRefreshToken, onOpenImageBank }: Admi
     setMp3Artist("Re-Master Freddy");
     setMp3Genre("");
     setSongImages(current => ({...current,[NEW_SONG_DRAFT]:[]}));
+    delete songCreativeOptions.current[NEW_SONG_DRAFT];
     setPipelineOptions(current => ({...current,visualTheme:"",songLyrics:"",storyboardScenes:undefined,sceneTiming:undefined,customThumbnailUrl:undefined}));
     setUploadMessage("");
     setError("");
