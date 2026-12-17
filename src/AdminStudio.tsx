@@ -71,6 +71,7 @@ export default function AdminStudio({ assetRefreshToken, onOpenImageBank }: Admi
   const [previewLoadingId, setPreviewLoadingId] = useState<string | null>(null);
   const [pendingRender, setPendingRender] = useState<{ songId: string; mode: "storyboard"; sourceKey: string; optionsKey: string; scenesKey: string; timingKey: string } | null>(null);
   const renderLock = useRef(false);
+  const privateFullVideoLock = useRef(false);
   const [verifiedImages, setVerifiedImages] = useState<Record<string, boolean>>({});
   const [youtubeHealth, setYouTubeHealth] = useState<YouTubeHealth | null>(null);
   const [pipelineOptions, setPipelineOptions] = useState<PipelineOptions>({
@@ -171,6 +172,9 @@ export default function AdminStudio({ assetRefreshToken, onOpenImageBank }: Admi
     return JSON.stringify([song.id, song.title, ownerConfirmedVideoGenre(song), options.visualTheme?.trim() || "", options.songLyrics?.trim() || "", songImages[song.id] || []]);
   }
   const scopedOptions = { ...pipelineOptions, customImageUrls: songImages[activeSongId] || [] };
+  const fullVideoIntent = JSON.stringify([activeSongId, scopedOptions, savedSongImages[activeSongId], preview, fullVideoGentleMotion]);
+  const fullVideoIntentRef = useRef(fullVideoIntent);
+  fullVideoIntentRef.current = fullVideoIntent;
   function updateScopedOptions(next: PipelineOptions) {
     if (JSON.stringify(next.customImageUrls || []) !== JSON.stringify(songImages[activeSongId] || [])) resetStoryboard();
     setPipelineOptions(current => ({ ...current, ...next, customImageUrls: [] }));
@@ -674,28 +678,42 @@ export default function AdminStudio({ assetRefreshToken, onOpenImageBank }: Admi
   }
 
   async function buildPrivateFullMp4(song: AdminSong) {
+    if (privateFullVideoLock.current || privateFullMp4LoadingId || privateMp4LoadingId || processingId || savingImages || checkingImages || storedPublishId || renderLock.current) return;
     const selected = songImages[song.id] || [];
     const imageKey = JSON.stringify(selected);
     const approved = preview?.songId === song.id &&
       preview.sourceKey === storyboardSourceKey(song, pipelineOptions) &&
       preview.approved && isValidStoryboard(preview.scenes) &&
       (preview.timing === undefined || isValidSceneTiming(preview.timing));
-    if (!song.audioUrl || song.youtubeUrl || privateFullMp4LoadingId || privateMp4LoadingId ||
-        processingId || !approved || !preview ||
-        activeSongId !== song.id || selected.length !== 8 ||
-        savedSongImages[song.id] !== imageKey ||
-        visualCheck?.songId !== song.id || visualCheck.imagesKey !== imageKey) {
-      setError("Velg sangen, lagre og kontroller åtte bilder, og godkjenn storyboardet før fullengdevideo.");
+    if (!song.audioUrl || song.youtubeUrl || activeSongId !== song.id || !approved || !preview || selected.length !== 8 ||
+        savedSongImages[song.id] !== imageKey) {
+      setPrivateFullMp4Error("Velg riktig sang, lagre åtte bilder og godkjenn sceneplanen før fullengdevideo.");
       return;
     }
+    const intent = fullVideoIntent;
+    privateFullVideoLock.current = true;
     setPrivateFullMp4LoadingId(song.id);
     setPrivateFullMp4(null);
     setPrivateFullMp4Error(null);
     setError("");
     try {
+      // The final render action can perform the read-only server check itself.
+      // Do not block the button on transient client-side preflight state.
+      if (visualCheck?.songId !== song.id || visualCheck.imagesKey !== imageKey) {
+        setVisualCheckMessage("Kontrollerer de åtte bildene automatisk før produksjon …");
+        const checked = await checkSongVideoImages(song.id, preview.scenes, preview.timing);
+        if (checked.checkedImages.length !== selected.length) throw new Error("Serveren bekreftet ikke alle åtte bilder.");
+        if (activeSongRef.current !== song.id || fullVideoIntentRef.current !== intent) {
+          throw new Error("Sceneplanen eller bildevalget ble endret under kontrollen. Godkjenn gjeldende valg og prøv igjen.");
+        }
+        setVisualCheck({ songId: song.id, imagesKey: imageKey, result: checked });
+        setVisualCheckMessage("Alle åtte bilder er kontrollert på serveren.");
+      }
+      if (activeSongRef.current !== song.id || fullVideoIntentRef.current !== intent) return;
       const result = await generatePrivateFullMp4(
         song.id, preview.scenes, preview.timing, fullVideoGentleMotion,
       );
+      if (activeSongRef.current !== song.id || fullVideoIntentRef.current !== intent) return;
       setLatestPrivateVideo(null);
       setLatestPrivateVideoError(null);
       setPrivateFullMp4({
@@ -706,8 +724,12 @@ export default function AdminStudio({ assetRefreshToken, onOpenImageBank }: Admi
       });
     } catch (err) {
       const reason = err instanceof Error ? err.message : "Kunne ikke lage privat fullengdevideo.";
-      setPrivateFullMp4Error(`${reason} Ingen video ble publisert.`);
+      if (activeSongRef.current === song.id) {
+        setVisualCheckMessage("");
+        setPrivateFullMp4Error(`${reason} Ingen video ble publisert.`);
+      }
     } finally {
+      privateFullVideoLock.current = false;
       setPrivateFullMp4LoadingId(null);
     }
   }
@@ -1499,10 +1521,7 @@ export default function AdminStudio({ assetRefreshToken, onOpenImageBank }: Admi
                       <div className="admin-private-video-controls">
                       <button type="button" className="admin-primary admin-private-full-action"
                       disabled={privateFullMp4LoadingId !== null || privateMp4LoadingId !== null ||
-                        processingId !== null || songImageCount !== 8 ||
-                        activeSongId !== song.id ||
-                        savedSongImages[song.id] !== JSON.stringify(songImages[song.id] || []) ||
-                        !serverChecked}
+                        processingId !== null || savingImages || checkingImages || storedPublishId !== null}
                       onClick={() => { void buildPrivateFullMp4(song); }}>
                         {privateFullMp4LoadingId === song.id
                           ? <Loader2 size={18} className="admin-spinner" aria-hidden="true" />
@@ -1520,10 +1539,10 @@ export default function AdminStudio({ assetRefreshToken, onOpenImageBank }: Admi
                         Åpne lagret MP4
                       </button>
                       </div>
-                      {!serverChecked && <p role="status">Bildene er ikke kontrollert for denne produksjonen. <a href="#remaster-video-assets">Gå til videobilder og kontroller dem.</a></p>}
+                      {!serverChecked && <p role="status">Bildekontrollen kjøres automatisk når du trykker «Lag privat fullengdevideo».</p>}
                     {privateFullMp4LoadingId === song.id && (
                       <p className="admin-private-video-status" role="status">
-                        Lager privat MP4 med hele sangen. Når den er klar, vises spilleren rett under knappen.
+                        Kontrollerer bildene og lager privat MP4 med hele sangen. Når den er klar, vises spilleren rett under knappen.
                       </p>
                     )}
                     {privateFullMp4Error && (
