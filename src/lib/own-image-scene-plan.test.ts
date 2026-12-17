@@ -46,3 +46,24 @@ describe("New video workflow", () => {
     expect(studio).toContain("if (activeSongRef.current !== song.id) return;");
   });
 });
+
+describe("Private full-video action", () => {
+  const studio = readFileSync("src/AdminStudio.tsx","utf8");
+  const handler = studio.slice(studio.indexOf("async function buildPrivateFullMp4"),studio.indexOf("async function openLastPrivateVideo"));
+  it("checks missing preflight on demand rather than disabling the render action",()=>{
+    const button = studio.slice(studio.indexOf('className="admin-primary admin-private-full-action"'),studio.indexOf('onClick={() => { void buildPrivateFullMp4(song); }}'));
+    expect(button).not.toContain("!serverChecked");
+    expect(handler).toContain("if (visualCheck?.songId !== song.id || visualCheck.imagesKey !== imageKey)");
+    expect(handler).toContain("await checkSongVideoImages(song.id, preview.scenes, preview.timing)");
+    expect(handler.indexOf("await checkSongVideoImages")).toBeLessThan(handler.indexOf("await generatePrivateFullMp4"));
+    expect(handler).toContain("checked.checkedImages.length !== selected.length");
+  });
+  it("still requires an approved plan and exactly eight saved images, and rejects changed selections",()=>{
+    expect(handler).toContain("!approved || !preview || selected.length !== 8");
+    expect(handler).toContain("savedSongImages[song.id] !== imageKey");
+    expect(handler).toContain("fullVideoIntentRef.current !== intent");
+    expect(handler).toContain("privateFullVideoLock.current = true");
+    expect(handler).toContain("privateFullVideoLock.current = false");
+    expect(handler).not.toContain("publishStoredFullVideo(");
+  });
+});
