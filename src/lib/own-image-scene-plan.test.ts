@@ -28,3 +28,21 @@ describe("Own-image scene plan", () => {
     expect(source).toContain("visualOnly={matchingPreview.visualOnly}");
   });
 });
+
+describe("New video workflow", () => {
+  const studio = readFileSync("src/AdminStudio.tsx","utf8");
+  it("preserves the image check for the same selection when opening a local scene plan", () => {
+    const reset = studio.slice(studio.indexOf("function resetStoryboard("),studio.indexOf("function setActiveSongId("));
+    expect(reset).toContain("if (!preserveImageCheck)");
+    expect(reset).toContain("setVisualCheck(null)");
+    const own = studio.slice(studio.indexOf("if (selected.length > 0)"),studio.indexOf("await previewSongStoryboard"));
+    expect(own).toContain("resetStoryboard(true)");
+    expect(studio).toContain("if (JSON.stringify(next.customImageUrls || []) !== JSON.stringify(songImages[activeSongId] || [])) resetStoryboard();");
+  });
+  it("provides an explicit new-video action and labels stored playback as an availability check", () => {
+    expect(studio).toContain("Klargjør ny video");
+    expect(studio).toContain("Gå til sceneplan og ny MP4");
+    expect(studio).toContain("Se om en privat MP4 finnes");
+    expect(studio).toContain("if (activeSongRef.current !== song.id) return;");
+  });
+});
