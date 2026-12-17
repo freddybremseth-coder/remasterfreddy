@@ -465,7 +465,7 @@ describe("storyboard required and explicit confirmation before video", () => {
     expect(proxy).toContain('method: isReopen ? "GET" : "POST"');
     expect(source).toContain("async function openLastPrivateVideo(song: AdminSong)");
     expect(source).toContain("reopenLatestPrivateFullMp4(song.id)");
-    expect(source).toContain("Se siste private video");
+    expect(source).toContain("Se om en privat MP4 finnes");
     expect(source).toContain("Åpne lagret MP4");
     expect(source).toContain("Forny lenken");
     expect(source).toContain("Dette er siste lagrede videoutkast.");

@@ -134,7 +134,7 @@ export default function AdminStudio({ assetRefreshToken, onOpenImageBank }: Admi
   useEffect(() => {
     try { window.localStorage.setItem("remaster-song-images-v1", JSON.stringify(songImages)); } catch {}
   }, [songImages]);
-  function resetStoryboard() {
+  function resetStoryboard(preserveImageCheck = false) {
     storyboardRequest.current += 1;
     setPreview(null);
     setPreviewLoadingId(null);
@@ -142,8 +142,10 @@ export default function AdminStudio({ assetRefreshToken, onOpenImageBank }: Admi
     setPrivateMp4(null);
     setPrivateFullMp4(null);
     setPrivateFullMp4Error(null);
-    setVisualCheck(null);
-    setVisualCheckMessage("");
+    if (!preserveImageCheck) {
+      setVisualCheck(null);
+      setVisualCheckMessage("");
+    }
   }
 
   function setActiveSongId(next: string, preserveNewSongOptions = false) {
@@ -160,6 +162,8 @@ export default function AdminStudio({ assetRefreshToken, onOpenImageBank }: Admi
     }
     setPipelineOptions(current => ({...current, visualTheme:target?.visualTheme || "",songLyrics:target?.songLyrics || "",customThumbnailUrl:target?.customThumbnailUrl,storyboardScenes:undefined,sceneTiming:undefined}));
     setImageSaveMessage("");
+    setLatestPrivateVideo(null);
+    setLatestPrivateVideoError(null);
     setActiveSongIdState(next);
   }
 
@@ -580,7 +584,8 @@ export default function AdminStudio({ assetRefreshToken, onOpenImageBank }: Admi
     const requestId = ++storyboardRequest.current;
     const selected = songImages[song.id] || [];
     if (selected.length > 0) {
-      resetStoryboard();
+      // The exact song and image sequence have not changed. Keep their verified preflight.
+      resetStoryboard(true);
       const scenes = ownImageScenePlan(selected);
       if (!scenes) {
         setError("Velg åtte forskjellige videobilder for en komplett sceneplan.");
@@ -709,15 +714,18 @@ export default function AdminStudio({ assetRefreshToken, onOpenImageBank }: Admi
 
   async function openLastPrivateVideo(song: AdminSong) {
     if (!song.audioUrl || latestPrivateVideoLoadingId) return;
+    if (activeSongRef.current !== song.id) setActiveSongId(song.id);
     setLatestPrivateVideoLoadingId(song.id);
     setLatestPrivateVideo(null);
     setLatestPrivateVideoError(null);
     try {
       // Only signs an already stored private file. No storyboard or render work.
       const result = await reopenLatestPrivateFullMp4(song.id);
+      if (activeSongRef.current !== song.id) return;
       setLatestPrivateVideo({ songId: song.id, result });
       setPrivateFullMp4(null);
     } catch (err) {
+      if (activeSongRef.current !== song.id) return;
       setLatestPrivateVideoError({
         songId: song.id,
         message: err instanceof Error ? err.message : "Kunne ikke åpne den lagrede private videoen.",
@@ -1068,7 +1076,8 @@ export default function AdminStudio({ assetRefreshToken, onOpenImageBank }: Admi
         </button>
         {activeSong?.audioUrl && !activeSong.youtubeUrl && <button type="button" className="admin-secondary"
           disabled={Boolean(processingId || previewLoadingId || uploading || privateMp4LoadingId || privateFullMp4LoadingId || storedPublishId)}
-          onClick={() => { void showStoryboard(activeSong); }}>{(songImages[activeSong.id] || []).length ? "Vis sceneplan for" : "Lag AI-storyboard for"} {activeSong.title}</button>}
+          onClick={() => { void showStoryboard(activeSong); }}>{(songImages[activeSong.id] || []).length ? "Klargjør ny video for" : "Lag AI-storyboard for"} {activeSong.title}</button>}
+        {activeSong && preview?.songId === activeSong.id && <a className="admin-primary" href={`#remaster-scene-plan-${activeSong.id}`}>Gå til sceneplan og ny MP4</a>}
       </section>
       <PipelineAssets
         key={activeSongId || "no-song"}
@@ -1314,7 +1323,7 @@ export default function AdminStudio({ assetRefreshToken, onOpenImageBank }: Admi
                       title={songImageCount ? "Kontroller dine faktiske bilder i valgt rekkefølge" : "Valgfritt AI-storyboard før du velger bilder"}
                     >
                       {previewLoadingId === song.id ? <Loader2 className="admin-spinner" size={16} /> : <Music2 size={16} />}
-                      {songImageCount ? (matchingPreview ? "Oppdater sceneplan" : "Se sceneplan") : (matchingPreview ? "Oppdater storyboard" : "Se storyboard")}
+                      {songImageCount ? (matchingPreview ? "Oppdater sceneplan" : "Klargjør ny video") : (matchingPreview ? "Oppdater storyboard" : "Se storyboard")}
                     </button>
                   )}
                   {Boolean(song.audioUrl) && (
@@ -1328,7 +1337,7 @@ export default function AdminStudio({ assetRefreshToken, onOpenImageBank }: Admi
                       {latestPrivateVideoLoadingId === song.id
                         ? <Loader2 size={16} className="admin-spinner" aria-hidden="true" />
                         : <Play size={16} aria-hidden="true" />}
-                      {latestPrivateVideoLoadingId === song.id ? "Henter privat video …" : "Se siste private video"}
+                      {latestPrivateVideoLoadingId === song.id ? "Henter privat video …" : "Se om en privat MP4 finnes"}
                     </button>
                   )}
                   <button
@@ -1345,7 +1354,7 @@ export default function AdminStudio({ assetRefreshToken, onOpenImageBank }: Admi
                   {canProcess && (!approved || !serverChecked || !songImageCount || activeSongId !== song.id || !youtubeHealth?.connected ||
                     savedSongImages[song.id] !== JSON.stringify(songImages[song.id] || [])) && (
                     <small role="status" className="admin-video-blocker" style={{ display: "block", maxWidth: 300, lineHeight: 1.5 }}>
-                      Før YouTube: {disabledReason} Den private MP4-filen kan fortsatt spilles av uavhengig av dette.
+                      Før YouTube: {disabledReason} Du kan lage en ny privat MP4 etter at sceneplanen er godkjent og bildene er kontrollert.
                     </small>
                   )}
                   {canProcess && (
@@ -1419,6 +1428,7 @@ export default function AdminStudio({ assetRefreshToken, onOpenImageBank }: Admi
                 {matchingPreview && (
                   <StoryboardEditor
                     key={matchingPreview.sourceKey + ":" + storyboardRequest.current}
+                    anchorId={`remaster-scene-plan-${song.id}`}
                     songTitle={song.title}
                     visualOnly={matchingPreview.visualOnly}
                     scenes={matchingPreview.scenes}
@@ -1510,6 +1520,7 @@ export default function AdminStudio({ assetRefreshToken, onOpenImageBank }: Admi
                         Åpne lagret MP4
                       </button>
                       </div>
+                      {!serverChecked && <p role="status">Bildene er ikke kontrollert for denne produksjonen. <a href="#remaster-video-assets">Gå til videobilder og kontroller dem.</a></p>}
                     {privateFullMp4LoadingId === song.id && (
                       <p className="admin-private-video-status" role="status">
                         Lager privat MP4 med hele sangen. Når den er klar, vises spilleren rett under knappen.

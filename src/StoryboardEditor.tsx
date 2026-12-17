@@ -11,6 +11,7 @@ const sceneStages = [
 
 interface Props {
   songTitle: string;
+  anchorId?: string;
   visualOnly?: boolean;
   scenes: string[];
   approved: boolean;
@@ -50,7 +51,7 @@ export function applyContinuityNote(scenes: string[], rawNote: string): string[]
 
 /** Text-only continuity review: no generated images, no AI credits and no paid rendering. */
 export default function StoryboardEditor({
-  songTitle, visualOnly = false, scenes, approved, imageUrls = [], imagesSaved = false, onChangeScene, onApplyContinuity, onApplyMusicSections,
+  songTitle, anchorId, visualOnly = false, scenes, approved, imageUrls = [], imagesSaved = false, onChangeScene, onApplyContinuity, onApplyMusicSections,
   sceneTiming, onApplyTiming, onClearTiming, onApprove, onDiscard,
 }: Props) {
   const [continuity, setContinuity] = useState("");
@@ -81,7 +82,7 @@ export default function StoryboardEditor({
   }
 
   if (visualOnly) return (
-    <section className="storyboard-editor" aria-label={`Sceneplan for ${songTitle}`}>
+    <section id={anchorId} className="storyboard-editor" aria-label={`Sceneplan for ${songTitle}`}>
       <div className="storyboard-editor-heading">
         <div><strong>Sceneplan: {songTitle}</strong><p>Dine faktiske bilder i valgt rekkefølge. Ingen AI-historie eller bildegenerering.</p></div>
         <span className="storyboard-editor-status">{approved ? "Godkjent" : "Utkast"}</span>
@@ -109,7 +110,7 @@ export default function StoryboardEditor({
   );
 
   return (
-    <section className="storyboard-editor" aria-label={`Storyboard for ${songTitle}`}>
+    <section id={anchorId} className="storyboard-editor" aria-label={`Storyboard for ${songTitle}`}>
       <div className="storyboard-editor-heading">
         <div>
           <strong>Storyboard: {songTitle}</strong>
